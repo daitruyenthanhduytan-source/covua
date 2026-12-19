@@ -1,8 +1,14 @@
 ﻿<!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cờ Vua Online - Chơi Cờ Vua Trực Tuyến Với Bạn Bè</title>
+  <meta name="description" content="Chơi cờ vua online miễn phí, tạo phòng đấu trực tiếp với bạn bè, xem lịch sử nước đi và trò chuyện trực tuyến." />
+  <meta name="keywords" content="cờ vua online, chơi cờ vua trực tuyến, cờ vua miễn phí" />
+  <meta name="robots" content="index, follow" />
+  <!-- Thay bằng đường dẫn trang Render thực tế của bạn -->
+  <link rel="canonical" href="https://covua-sa0d.onrender.com/" />
     <title>Cờ Vua Trực Tuyến</title>
     <!-- Tải Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -143,6 +149,18 @@
             border: 1px solid #4a5d3a; border-radius: 4px; display: flex; align-items: center;
             justify-content: center; line-height: 1; box-sizing: border-box;
         }
+        .fb-icon {
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #1877f2;
+    color: #fff;
+   /* background: rgba(255, 255, 255, 0.2); */
+    font-weight: 800;
+    line-height: 1;
+  }
     </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-start pt-1.5 pb-3 px-2 sm:pt-2 sm:px-4 lg:pt-2.5 lg:px-5">
@@ -216,7 +234,30 @@
                 <span>🌐</span><span>Phòng Chờ Online</span>
                 <span id="header-lobby-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">0</span>
             </button>
-            
+            <a id="fb-share-btn"
+  href="https://www.facebook.com/sharer/sharer.php?u=https://covua-sa0d.onrender.com/"
+  target="_blank"
+  rel="noopener noreferrer"  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/40 text-sky-300 text-[11px] font-bold ml-1">
+  <span class="fb-icon" aria-hidden="true">f</span>
+  <span>Chia sẻ với bạn bè</span>
+</a>
+<script>
+  const shareBtn = document.getElementById("fb-share-btn");
+  const currentUrl = encodeURIComponent(window.location.href);
+  shareBtn.href = `https://www.facebook.com/sharer/sharer.php?u=${currentUrl}`;
+
+  shareBtn.addEventListener("click", (e) => {
+    // Trên desktop mở popup gọn; trên mobile để mặc định mở tab/app
+    if (window.innerWidth >= 640) {
+      e.preventDefault();
+      window.open(
+        shareBtn.href,
+        "fb-share-dialog",
+        "width=620,height=460,noopener,noreferrer"
+      );
+    }
+  });
+</script>
         </div>
     </header>
 
