@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
@@ -283,7 +283,7 @@
                     <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Chế độ thi đấu</label>
                     <div class="grid grid-cols-3 gap-1.5 bg-slate-900/90 p-1.5 rounded-xl border border-slate-700/80">
                         <button id="mode-pve" onclick="setGameMode('pve')" class="py-2 px-2 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow">🤖 Đấu Máy</button>
-                        <button id="mode-pvp" class="py-2 px-2 rounded-lg text-xs font-bold transition text-slate-300">👥 2 Người</button>
+                        <button id="mode-pvp" onclick="setGameMode('pvp')" class="py-2 px-2 rounded-lg text-xs font-bold transition text-slate-300">👥 2 Người</button>
                         <button id="mode-online" onclick="setGameMode('online')" class="py-2 px-2 rounded-lg text-xs font-bold transition text-sky-300 hover:text-white hover:bg-slate-800 border border-sky-500/30 flex items-center justify-center gap-1">
                             <span>🌐 Phòng Online</span>
                             <span id="lobby-count-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black leading-tight">0</span>
@@ -497,6 +497,7 @@
         let castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
         let enPassantTarget = null;
         let moveHistory = [], stateSnapshots = [], capturedByWhite = [], capturedByBlack = [], isGameOver = false;
+        let consecutiveChecks = { w: 0, b: 0 };
         let gameMode = 'online', playerColor = 'w', aiDepth = 2, isFlipped = false, isAiThinking = false;
         let selectedTimeSeconds = 600, timers = { w: 600, b: 600 }, timerInterval = null;
         let currentUserId = 'user_' + Math.random().toString(36).substring(2, 10);
@@ -703,6 +704,7 @@
             lastMove = null;
             moveHistory = [];
             stateSnapshots = [];
+            consecutiveChecks = { w: 0, b: 0 };
             capturedByWhite = [];
             capturedByBlack = [];
             isGameOver = false;
@@ -760,7 +762,7 @@
                 hostId: currentUserId, hostName: `Kỳ thủ ${currentUserId.slice(-4).toUpperCase()}`, hostColor, guestId: null,
                 boardJson: JSON.stringify(getInitialBoardArray()), turn: 'w', lastMove: null,
                 castlingRights: { wK: true, wQ: true, bK: true, bQ: true }, enPassantTarget: null,
-                moveHistory: [], capturedByWhite: [], capturedByBlack: [], drawOfferBy: null, gameOverInfo: null,
+                moveHistory: [], consecutiveChecks: { w: 0, b: 0 }, capturedByWhite: [], capturedByBlack: [], drawOfferBy: null, gameOverInfo: null,
                 chatMessages: [{ id: 'sys_' + Date.now(), senderId: 'system', senderRole: 'system', text: `Phòng cờ vua "${roomTitle}" đã mở. Hãy trò chuyện trong khi thi đấu!`, ts: Date.now() }],
                 createdAt: Date.now(), updatedAt: Date.now()
             };
@@ -841,6 +843,9 @@
             castlingRights = data.castlingRights || { wK: true, wQ: true, bK: true, bQ: true };
             enPassantTarget = data.enPassantTarget || null;
             moveHistory = data.moveHistory || [];
+            consecutiveChecks = data.consecutiveChecks
+                ? { w: Number(data.consecutiveChecks.w || 0), b: Number(data.consecutiveChecks.b || 0) }
+                : { w: 0, b: 0 };
             capturedByWhite = data.capturedByWhite || []; capturedByBlack = data.capturedByBlack || []; selectedTimeSeconds = data.timeLimit;
             timers = data.timers || { w: data.timeLimit, b: data.timeLimit };
             if (moveHistory.length > prevMoveLen && moveHistory.length > 0) {
@@ -1037,6 +1042,20 @@
             }
             return legal;
         }
+        function wouldExceedThreeConsecutiveChecks(b, move, moverColor, cr = castlingRights, ep = enPassantTarget) {
+            const nextTurn = moverColor === 'w' ? 'b' : 'w';
+            const nb = makeSimulatedMove(b, move);
+            const givesCheck = isKingInCheck(nb, nextTurn);
+            if (!givesCheck) return false;
+            const currentStreak = consecutiveChecks[moverColor] || 0;
+            return currentStreak >= 2;
+        }
+        function getFilteredLegalMoves(b, color, cr = castlingRights, ep = enPassantTarget) {
+            const legal = getAllLegalMoves(b, color, cr, ep);
+            if ((consecutiveChecks[color] || 0) < 2) return legal;
+            const nonCheckMoves = legal.filter(m => !wouldExceedThreeConsecutiveChecks(b, m, color, cr, ep));
+            return nonCheckMoves.length > 0 ? nonCheckMoves : legal;
+        }
         function toSq(r, c) { return String.fromCharCode(97 + c) + (8 - r); }
         function formatMoveNotation(move, isCheckAfter, isMateAfter) {
             if (move.castle === 'K') return 'O-O' + (isMateAfter ? '#' : (isCheckAfter ? '+' : ''));
@@ -1049,12 +1068,25 @@
         }
 
         async function executeMove(move) {
+            const moverColor = turn;
+            const nextTurnPreview = moverColor === 'w' ? 'b' : 'w';
+            const boardAfterPreview = makeSimulatedMove(board, move);
+            const givesCheckAfter = isKingInCheck(boardAfterPreview, nextTurnPreview);
+            if (givesCheckAfter && (consecutiveChecks[moverColor] || 0) >= 2) {
+                showToast('⛔ Không được chiếu tướng 3 lần liên tiếp!');
+                selectedSquare = null;
+                legalMovesForSelected = [];
+                renderBoard();
+                return;
+            }
             stateSnapshots.push({
                 board: cloneBoard(board), turn,
                 castlingRights: { ...castlingRights },
                 enPassantTarget: enPassantTarget ? { ...enPassantTarget } : null,
                 lastMove: lastMove ? { from: { ...lastMove.from }, to: { ...lastMove.to } } : null,
-                moveHistory: [...moveHistory], capturedByWhite: [...capturedByWhite], capturedByBlack: [...capturedByBlack]
+                moveHistory: [...moveHistory],
+                consecutiveChecks: { ...consecutiveChecks },
+                capturedByWhite: [...capturedByWhite], capturedByBlack: [...capturedByBlack]
             });
             const isCapture = Boolean(move.captured);
             if (move.captured) (turn === 'w' ? capturedByWhite : capturedByBlack).push(move.captured);
@@ -1076,6 +1108,7 @@
             const currentColor = turn;
             const nextTurn = turn === 'w' ? 'b' : 'w';
             const inCheckNow = isKingInCheck(board, nextTurn);
+            consecutiveChecks[currentColor] = inCheckNow ? (consecutiveChecks[currentColor] || 0) + 1 : 0;
             const nextLegalMoves = getAllLegalMoves(board, nextTurn, castlingRights, enPassantTarget);
             const isMateNow = nextLegalMoves.length === 0;
             moveHistory.push({ san: formatMoveNotation(move, inCheckNow, isMateNow), color: currentColor, isCapture, isMate: isMateNow });
@@ -1090,7 +1123,7 @@
                     : { title: 'Hòa Cờ (Stalemate)!', desc: 'Không còn nước đi hợp lệ. Ván đấu kết thúc hòa.', icon: '🤝' };
             }
             if (gameMode === 'online' && currentRoomId) {
-                const updateData = { boardJson: JSON.stringify(board), turn, lastMove, castlingRights, enPassantTarget, moveHistory, capturedByWhite, capturedByBlack, timers, drawOfferBy: null };
+                const updateData = { boardJson: JSON.stringify(board), turn, lastMove, castlingRights, enPassantTarget, moveHistory, consecutiveChecks, capturedByWhite, capturedByBlack, timers, drawOfferBy: null };
                 if (gameOverPayload) { updateData.status = 'finished'; updateData.gameOverInfo = gameOverPayload; reportPlayingRoomStatus(currentRoomId, false); }
                 else reportPlayingRoomStatus(currentRoomId, true);
                 await pushRoomUpdate(updateData);
@@ -1136,7 +1169,7 @@
                 isAiThinking = true; document.getElementById('top-thinking').classList.remove('hidden');
                 setTimeout(() => {
                     if (isGameOver) return;
-                    const moves = getAllLegalMoves(board, aiColor); let bestMove = null;
+                    const moves = getFilteredLegalMoves(board, aiColor); let bestMove = null;
                     if (moves.length > 0) {
                         if (aiDepth === 1 && Math.random() < 0.35) bestMove = moves[Math.floor(Math.random() * moves.length)];
                         else {
@@ -1163,7 +1196,7 @@
             const clickedPiece = board[r][c];
             if (clickedPiece && getPieceColor(clickedPiece) === turn) {
                 if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) { selectedSquare = null; legalMovesForSelected = []; }
-                else { selectedSquare = { r, c }; legalMovesForSelected = getAllLegalMoves(board, turn).filter(m => m.from.r === r && m.from.c === c); }
+                else { selectedSquare = { r, c }; legalMovesForSelected = getFilteredLegalMoves(board, turn).filter(m => m.from.r === r && m.from.c === c); }
             } else { selectedSquare = null; legalMovesForSelected = []; }
             renderBoard();
         }
@@ -1256,7 +1289,7 @@
             if (gameMode === 'online' && currentRoomId) {
                 const nextStatus = isWaitingOpponent ? 'waiting' : 'playing';
                 reportPlayingRoomStatus(currentRoomId, nextStatus === 'playing');
-                const resetData = { status: nextStatus, timers: { w: selectedTimeSeconds, b: selectedTimeSeconds }, boardJson: JSON.stringify(getInitialBoardArray()), turn: 'w', lastMove: null, castlingRights: { wK: true, wQ: true, bK: true, bQ: true }, enPassantTarget: null, moveHistory: [], capturedByWhite: [], capturedByBlack: [], drawOfferBy: null, gameOverInfo: null };
+                const resetData = { status: nextStatus, timers: { w: selectedTimeSeconds, b: selectedTimeSeconds }, boardJson: JSON.stringify(getInitialBoardArray()), turn: 'w', lastMove: null, castlingRights: { wK: true, wQ: true, bK: true, bQ: true }, enPassantTarget: null, moveHistory: [], consecutiveChecks: { w: 0, b: 0 }, capturedByWhite: [], capturedByBlack: [], drawOfferBy: null, gameOverInfo: null };
                 await pushRoomUpdate(resetData);
                 if (localRoomState) applyRemoteRoomState(localRoomState);
                 if (!isWaitingOpponent) startClock();
@@ -1271,13 +1304,15 @@
             for (let i = 0; i < steps; i++) if (stateSnapshots.length > 0) snap = stateSnapshots.pop();
             if (snap) {
                 board = snap.board; turn = snap.turn; castlingRights = snap.castlingRights; enPassantTarget = snap.enPassantTarget;
-                lastMove = snap.lastMove; moveHistory = snap.moveHistory; capturedByWhite = snap.capturedByWhite; capturedByBlack = snap.capturedByBlack;
+                lastMove = snap.lastMove; moveHistory = snap.moveHistory;
+                consecutiveChecks = snap.consecutiveChecks ? { ...snap.consecutiveChecks } : { w: 0, b: 0 };
+                capturedByWhite = snap.capturedByWhite; capturedByBlack = snap.capturedByBlack;
                 selectedSquare = null; legalMovesForSelected = []; isGameOver = false;
                 if (selectedTimeSeconds > 0) timers[turn] = selectedTimeSeconds;
                 if (gameMode === 'online' && currentRoomId) {
                     await pushRoomUpdate({
                         status: 'playing', boardJson: JSON.stringify(board), turn, castlingRights, enPassantTarget,
-                        lastMove, moveHistory, capturedByWhite, capturedByBlack, timers, drawOfferBy: null, gameOverInfo: null
+                        lastMove, moveHistory, consecutiveChecks, capturedByWhite, capturedByBlack, timers, drawOfferBy: null, gameOverInfo: null
                     });
                 }
                 renderAll(); showToast('Đã đi lại nước trước đó');
