@@ -4,6 +4,9 @@ const express = require('express');
 const { Server } = require('socket.io');
 
 const app = express();
+app.get('/health', (req, res) => {
+  res.status(200).send('OK');
+});
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' }
@@ -11,13 +14,11 @@ const io = new Server(server, {
 
 const PORT = process.env.PORT || 3000;
 const publicDir = path.join(__dirname, 'public');
-
 // Phục vụ toàn bộ file tĩnh trong thư mục public (bao gồm index.html)
 app.use(express.static(publicDir));
 app.get('/', (req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
-
 // Quản lý phòng trực tuyến trên server
 const rooms = new Map();        // roomCode -> roomState
 const socketToRoom = new Map(); // socket.id -> { roomCode, role: 'host' | 'guest' | 'spectator' }
@@ -137,7 +138,7 @@ io.on('connection', (socket) => {
         id: 'sys_' + Date.now(),
         senderId: 'system',
         senderRole: 'system',
-        text: '🎉 Kỳ thủ đối phương đã vào bàn! Chúc hai bạn có một ván cờ hay.',
+        text: '🎉 Kỳ thủ đối phương đã vào bàn! Chúc hai bạn có một ván cờ vua hay.',
         ts: Date.now()
       }
     ];
@@ -188,7 +189,6 @@ io.on('connection', (socket) => {
     const room = rooms.get(code);
     const info = socketToRoom.get(socket.id);
     if (!room || !patch) return;
-    // Khán giả không được phép ghi đè trạng thái ván cờ
     if (info && info.role === 'spectator') return;
 
     Object.assign(room, patch, { updatedAt: Date.now() });
@@ -228,7 +228,6 @@ function handleLeaveRoom(socket, roomCode) {
 
   if (!room) return;
 
-  // Nếu chỉ là khán giả rời đi thì không làm ảnh hưởng ván đấu
   if (info && info.role === 'spectator') {
     broadcastLobby();
     return;

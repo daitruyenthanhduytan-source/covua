@@ -251,7 +251,6 @@
     if (typeof leaveOnlineRoom === 'function') leaveOnlineRoom();
   });
 
-  // Vào xem trực tiếp 1 phòng đang thi đấu
   window.spectateOnlineRoom = function (roomCode) {
     const code = String(roomCode || '').trim().toUpperCase();
     if (!code) return;
@@ -286,7 +285,6 @@
     });
   };
 
-  // Ghi đè hàm tạo phòng
   window.createOnlineRoom = async function () {
     if (typeof initAudio === 'function') initAudio();
     isSpectating = false;
@@ -318,7 +316,6 @@
     });
   };
 
-  // Ghi đè hàm vào phòng
   window.joinOnlineRoom = async function (overrideRoomCode = null) {
     if (typeof initAudio === 'function') initAudio();
     isSpectating = false;
@@ -347,7 +344,6 @@
     });
   };
 
-  // Ghi đè hàm gửi cập nhật bàn cờ / đồng hồ / xin hòa / kết thúc
   window.pushRoomUpdate = async function (patchObj) {
     if (isSpectating) return;
     if (!currentRoomId || !patchObj) return;
@@ -357,7 +353,6 @@
     socket.emit('room:patch', { roomCode: currentRoomId, patch: patchObj });
   };
 
-  // Ghi đè hàm gửi tin nhắn chat
   window.sendChatMessage = function (rawText) {
     if (isSpectating) {
       if (typeof showToast === 'function') showToast('Bạn đang ở chế độ khán giả (chỉ xem).');
@@ -379,7 +374,6 @@
     socket.emit('chat:send', { roomCode: currentRoomId, message: msgObj });
   };
 
-  // Ghi đè hàm rời phòng
   window.leaveOnlineRoom = function () {
     const leavingRoomCode = currentRoomId;
     const wasSpectating = isSpectating;
@@ -403,13 +397,11 @@
     showToast(wasSpectating ? 'Đã thoát khỏi chế độ xem trực tiếp.' : 'Đã rời khỏi phòng trực tuyến.');
   };
 
-  // Ghi đè hàm làm mới sảnh
   window.refreshOpenLobby = function () {
     socket.emit('lobby:query');
     showToast('🔄 Đã làm mới danh sách phòng chờ và phòng đang thi đấu!');
   };
 
-  // Khởi tạo giao diện ngay khi DOM sẵn sàng
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       ensureOnlineStatsUI();
