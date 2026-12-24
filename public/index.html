@@ -1,13 +1,17 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Cờ Vua Online - Chơi Cờ Vua Trực Tuyến Với Bạn Bè</title>
   <meta name="description" content="Chơi cờ vua online miễn phí, tạo phòng đấu trực tiếp với bạn bè, xem lịch sử nước đi và trò chuyện trực tuyến." />
   <meta name="keywords" content="cờ vua online, chơi cờ vua trực tuyến, cờ vua miễn phí" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://covua-sa0d.onrender.com/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='bg' x1='0' y1='0' x2='0' y2='1'><stop offset='0%25' stop-color='%231e40af'/><stop offset='48%25' stop-color='%2360a5fa'/><stop offset='62%25' stop-color='%23fef08a'/><stop offset='100%25' stop-color='%231a2e05'/></linearGradient><linearGradient id='bd' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%23fef08a'/><stop offset='50%25' stop-color='%23b45309'/><stop offset='100%25' stop-color='%23d97706'/></linearGradient></defs><rect x='2' y='2' width='96' height='96' rx='14' fill='url(%23bg)' stroke='url(%23bd)' stroke-width='4'/><polygon points='0,62 18,32 38,54 55,34 75,54 100,30 100,72 0,72' fill='%23475569' opacity='0.5'/><text x='50' y='44' font-family='serif' font-size='38' font-weight='900' text-anchor='middle' fill='%23dc2626' stroke='%23fef08a' stroke-width='1.5'>WG</text><rect x='6' y='50' width='88' height='22' rx='2' fill='%23dc2626' stroke='%23fef08a' stroke-width='1.2'/><text x='50' y='66' font-family='sans-serif' font-size='15' font-weight='900' text-anchor='middle' fill='%23fef08a'>WAR GAME</text><path d='M36,77 H64 C70,77 74,83 75,90 C76,94 72,96 69,94 L63,89 H37 L31,94 C28,96 24,94 25,90 C26,83 30,77 36,77 Z' fill='%231c1917' stroke='%23facc15' stroke-width='2.5'/></svg>">
     <!-- Tải Tailwind CSS -->
    <link rel="stylesheet" href="/tailwind.css">
     <!-- Font chữ Inter, Oswald, Montserrat, Anton hỗ trợ tiếng Việt mượt mà -->
@@ -1073,7 +1077,7 @@
             const boardAfterPreview = makeSimulatedMove(board, move);
             const givesCheckAfter = isKingInCheck(boardAfterPreview, nextTurnPreview);
             if (givesCheckAfter && (consecutiveChecks[moverColor] || 0) >= 2) {
-                showToast('⛔ Không được chiếu tướng 3 lần liên tiếp!');
+                showToast('Đi sai luật. Không được chiếu tướng 3 lần liên tiếp !');
                 selectedSquare = null;
                 legalMovesForSelected = [];
                 renderBoard();
