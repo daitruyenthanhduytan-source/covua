@@ -20,6 +20,17 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
 // Quản lý phòng trực tuyến trên server
+
+function normalizeConsecutiveChecks(raw) {
+  const base = { w: 0, b: 0 };
+  if (!raw || typeof raw !== 'object') return base;
+  for (const color of ['w', 'b']) {
+    const val = Number(raw[color]);
+    base[color] = Number.isFinite(val) && val >= 0 ? Math.min(Math.floor(val), 2) : 0;
+  }
+  return base;
+}
+
 const rooms = new Map();        // roomCode -> roomState
 const socketToRoom = new Map(); // socket.id -> { roomCode, role: 'host' | 'guest' | 'spectator' }
 
@@ -101,6 +112,7 @@ io.on('connection', (socket) => {
       ...roomData,
       roomCode: code,
       status: 'waiting',
+      consecutiveChecks: normalizeConsecutiveChecks(roomData.consecutiveChecks),
       hostSocketId: socket.id,
       guestSocketId: null,
       updatedAt: Date.now()
@@ -191,6 +203,9 @@ io.on('connection', (socket) => {
     if (!room || !patch) return;
     if (info && info.role === 'spectator') return;
 
+    if ('consecutiveChecks' in patch) {
+      patch.consecutiveChecks = normalizeConsecutiveChecks(patch.consecutiveChecks);
+    }
     Object.assign(room, patch, { updatedAt: Date.now() });
     socket.to(code).emit('room:state', room);
     broadcastLobby();
