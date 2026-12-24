@@ -287,7 +287,7 @@
                     <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Chế độ thi đấu</label>
                     <div class="grid grid-cols-3 gap-1.5 bg-slate-900/90 p-1.5 rounded-xl border border-slate-700/80">
                         <button id="mode-pve" onclick="setGameMode('pve')" class="py-2 px-2 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow">🤖 Đấu Máy</button>
-                        <button id="mode-pvp" onclick="setGameMode('pvp')" class="py-2 px-2 rounded-lg text-xs font-bold transition text-slate-300">👥 2 Người</button>
+                        <button id="mode-pvp" class="py-2 px-2 rounded-lg text-xs font-bold transition text-slate-300">👥 2 Người</button>
                         <button id="mode-online" onclick="setGameMode('online')" class="py-2 px-2 rounded-lg text-xs font-bold transition text-sky-300 hover:text-white hover:bg-slate-800 border border-sky-500/30 flex items-center justify-center gap-1">
                             <span>🌐 Phòng Online</span>
                             <span id="lobby-count-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black leading-tight">0</span>
@@ -858,7 +858,14 @@
             }
             if (Array.isArray(data.chatMessages)) { chatMessages = data.chatMessages.slice(-80); renderChatMessages(); }
             const drawModal = document.getElementById('draw-offer-modal');
-            if (data.drawOfferBy && data.drawOfferBy !== myOnlineColor && data.status === 'playing') drawModal.classList.remove('hidden'); else drawModal.classList.add('hidden');
+            if (data.drawOfferBy && data.drawOfferBy !== myOnlineColor && data.status === 'playing') {
+                if (drawModal.classList.contains('hidden')) {
+                    showToast('Đối thủ xin hòa!');
+                }
+                drawModal.classList.remove('hidden');
+            } else {
+                drawModal.classList.add('hidden');
+            }
             if (data.status === 'finished' && data.gameOverInfo) {
                 if (currentRoomId) reportPlayingRoomStatus(currentRoomId, false);
                 if (!isGameOver) endGame(data.gameOverInfo.title, data.gameOverInfo.desc, data.gameOverInfo.icon);
@@ -1077,7 +1084,7 @@
             const boardAfterPreview = makeSimulatedMove(board, move);
             const givesCheckAfter = isKingInCheck(boardAfterPreview, nextTurnPreview);
             if (givesCheckAfter && (consecutiveChecks[moverColor] || 0) >= 2) {
-                showToast('Đi sai luật. Không được chiếu tướng 3 lần liên tiếp !');
+                showToast('Sai luật không được chiếu tướng 3 lần liên tiếp');
                 selectedSquare = null;
                 legalMovesForSelected = [];
                 renderBoard();
@@ -1197,6 +1204,18 @@
             initAudio();
             const matchingMove = legalMovesForSelected.find(m => m.to.r === r && m.to.c === c);
             if (matchingMove) { executeMove(matchingMove); return; }
+            if (selectedSquare && (consecutiveChecks[turn] || 0) >= 2) {
+                const blockedMove = getAllLegalMoves(board, turn).find(
+                    m => m.from.r === selectedSquare.r && m.from.c === selectedSquare.c && m.to.r === r && m.to.c === c
+                );
+                if (blockedMove && wouldExceedThreeConsecutiveChecks(board, blockedMove, turn)) {
+                    showToast('Sai luật không được chiếu tướng 3 lần liên tiếp');
+                    selectedSquare = null;
+                    legalMovesForSelected = [];
+                    renderBoard();
+                    return;
+                }
+            }
             const clickedPiece = board[r][c];
             if (clickedPiece && getPieceColor(clickedPiece) === turn) {
                 if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) { selectedSquare = null; legalMovesForSelected = []; }
@@ -1253,11 +1272,24 @@
             }
             historyEl.innerHTML = html; historyEl.scrollTop = historyEl.scrollHeight;
         }
+        let lastCheckToastKey = '';
         function updateStatusUI() {
             const indicator = document.getElementById('turn-indicator'), statusText = document.getElementById('status-text'), checkBadge = document.getElementById('check-badge');
             indicator.className = turn === 'w' ? 'w-3.5 h-3.5 rounded-full bg-white ring-4 ring-white/25' : 'w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-slate-400 ring-4 ring-slate-500/25';
             statusText.textContent = turn === 'w' ? ((gameMode === 'online' && myOnlineColor === 'w') ? 'Lượt của bạn (Trắng)' : 'Lượt của Trắng') : ((gameMode === 'online' && myOnlineColor === 'b') ? 'Lượt của bạn (Đen)' : 'Lượt của Đen');
-            if (isKingInCheck(board, turn) && !isGameOver) { checkBadge.classList.remove('hidden'); startCheckAlarm(); } else { checkBadge.classList.add('hidden'); stopCheckAlarm(); }
+            if (isKingInCheck(board, turn) && !isGameOver) {
+                checkBadge.classList.remove('hidden');
+                startCheckAlarm();
+                const key = `${moveHistory.length}_${turn}`;
+                if (key !== lastCheckToastKey) {
+                    lastCheckToastKey = key;
+                    showToast('Chiếu vua!');
+                }
+            } else {
+                checkBadge.classList.add('hidden');
+                stopCheckAlarm();
+                lastCheckToastKey = '';
+            }
             document.getElementById('btn-undo').disabled = stateSnapshots.length === 0 || isAiThinking || (gameMode === 'online' && isWaitingOpponent);
         }
         function updatePlayerHeaders() {
@@ -1348,7 +1380,9 @@
             isGameOver = true; if (currentRoomId) reportPlayingRoomStatus(currentRoomId, false); stopCheckAlarm();
             if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
             document.getElementById('gameover-icon').textContent = icon; document.getElementById('gameover-title').textContent = title;
-            document.getElementById('gameover-desc').textContent = desc; document.getElementById('gameover-modal').classList.remove('hidden'); updateStatusUI();
+            document.getElementById('gameover-desc').textContent = desc; document.getElementById('gameover-modal').classList.remove('hidden');
+            showToast(`${title} ${desc}`);
+            updateStatusUI();
         }
         function closeGameOverModal() { document.getElementById('gameover-modal').classList.add('hidden'); }
         function init() { initBoardState(); initLobbyDiscovery(); setGameMode('online'); updatePlayingRoomsStats(); }
