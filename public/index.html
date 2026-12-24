@@ -287,7 +287,7 @@
                     <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">Chế độ thi đấu</label>
                     <div class="grid grid-cols-3 gap-1.5 bg-slate-900/90 p-1.5 rounded-xl border border-slate-700/80">
                         <button id="mode-pve" onclick="setGameMode('pve')" class="py-2 px-2 rounded-lg text-xs font-bold transition bg-emerald-600 text-white shadow">🤖 Đấu Máy</button>
-                        <button id="mode-pvp" class="py-2 px-2 rounded-lg text-xs font-bold transition text-slate-300">👥 2 Người</button>
+                        <button id="mode-pvp" onclick="setGameMode('pvp')" class="py-2 px-2 rounded-lg text-xs font-bold transition text-slate-300">👥 2 Người</button>
                         <button id="mode-online" onclick="setGameMode('online')" class="py-2 px-2 rounded-lg text-xs font-bold transition text-sky-300 hover:text-white hover:bg-slate-800 border border-sky-500/30 flex items-center justify-center gap-1">
                             <span>🌐 Phòng Online</span>
                             <span id="lobby-count-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black leading-tight">0</span>
@@ -856,7 +856,13 @@
                 selectedSquare = null; legalMovesForSelected = []; const latestMove = moveHistory[moveHistory.length - 1];
                 if (latestMove.isMate) playSoundEffect('gameover'); else if (latestMove.isCapture) playSoundEffect('capture'); else playSoundEffect('move');
             }
-            if (Array.isArray(data.chatMessages)) { chatMessages = data.chatMessages.slice(-80); renderChatMessages(); }
+            if (Array.isArray(data.chatMessages)) {
+                const prevIds = new Set(chatMessages.map(m => m.id));
+                chatMessages = data.chatMessages.slice(-80);
+                renderChatMessages();
+                const newest = [...chatMessages].reverse().find(m => m && m.id && !prevIds.has(m.id));
+                if (newest) notifyNewChatMessage(newest);
+            }
             const drawModal = document.getElementById('draw-offer-modal');
             if (data.drawOfferBy && data.drawOfferBy !== myOnlineColor && data.status === 'playing') {
                 if (drawModal.classList.contains('hidden')) {
@@ -876,11 +882,22 @@
             }
             updatePlayerHeaders(); renderAll();
         }
+        let lastSpokenChatId = '';
+        function notifyNewChatMessage(msgObj) {
+            if (!msgObj || !msgObj.id || msgObj.id === lastSpokenChatId) return;
+            if (msgObj.senderId === 'system' || msgObj.senderRole === 'system') return;
+            if (msgObj.senderId === currentUserId) return;
+            lastSpokenChatId = msgObj.id;
+            const text = String(msgObj.text || '').trim();
+            if (!text) return;
+            showToast(`Đối thủ nhắn: ${text}`);
+        }
         function appendIncomingChatLocal(msgObj) {
             if (!msgObj || !msgObj.id || chatMessages.some(m => m.id === msgObj.id)) return;
             chatMessages = [...chatMessages, msgObj].slice(-80);
             if (localRoomState) localRoomState.chatMessages = chatMessages;
             renderChatMessages();
+            notifyNewChatMessage(msgObj);
         }
         function sendChatMessage(rawText) {
             const text = String(rawText || '').trim(); if (!text || !currentRoomId) return; initAudio();
