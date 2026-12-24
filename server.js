@@ -1,4 +1,4 @@
-const path = require('path');
+﻿const path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
@@ -95,6 +95,10 @@ function broadcastLobby() {
 }
 
 io.on('connection', (socket) => {
+    socket.on('voice:signal', (data) => {
+  if (!data || !data.roomCode) return;
+  socket.to(data.roomCode).emit('voice:signal', data);
+});
   broadcastLobby();
 
   socket.on('lobby:query', () => {
