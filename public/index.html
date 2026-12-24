@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
@@ -421,6 +421,24 @@
                                 <span class="text-[11px] font-extrabold text-sky-300 flex items-center gap-1.5"><span>💬</span><span>TRÒ CHUYỆN TRỰC TIẾP</span><span id="chat-live-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span></span>
                                 <span id="chat-msg-count" class="text-[10px] font-mono text-slate-400">0 tin nhắn</span>
                             </div>
+                            <div class="flex items-center justify-between gap-2 bg-slate-900/80 border border-slate-700/80 rounded-sm px-2 py-1.5">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span id="voice-status-dot" class="w-2 h-2 rounded-full bg-slate-500 shrink-0"></span>
+                                    <span id="voice-status-text" class="text-[10px] font-semibold text-slate-300 truncate">Mic đang tắt</span>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" id="btn-voice-toggle" onclick="toggleVoiceChat()"
+                                        class="btn-game px-2.5 py-1 rounded-sm bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold shadow flex items-center gap-1">
+                                        <span>🎤</span><span id="btn-voice-label">Bật Mic</span>
+                                    </button>
+                                    <button type="button" id="btn-voice-mute" onclick="toggleVoiceMute()"
+                                        class="hidden btn-game px-2 py-1 rounded-sm bg-slate-700 hover:bg-slate-600 text-slate-200 text-[10px] font-bold border border-slate-600">
+                                        🔇 Tắt tiếng
+                                    </button>
+                                </div>
+                            </div>
+                            <audio id="remote-voice-audio" autoplay playsinline class="hidden"></audio>
+
                             <div id="chat-messages-box" class="h-36 overflow-y-auto bg-slate-950/90 border border-slate-700 rounded-sm p-2.5 space-y-2 text-xs">
                                 <div class="text-[11px] text-slate-500 text-center py-8 italic">Chưa có tin nhắn nào. Gửi lời chào tới đối thủ ngay!</div>
                             </div>
@@ -1409,5 +1427,194 @@
     <script src="/socket.io/socket.io.js"></script>
     <script src="/socket-client.js"></script>
      <script src="https://plugincotuong.onrender.com/plugin.js"></script>
+    <script>
+        /* ===================== MICROPHONE VOICE CHAT (WebRTC) ===================== */
+        let voiceLocalStream = null;
+        let voicePeerConn = null;
+        let voiceActive = false;
+        let voiceMuted = false;
+        let voiceBcChannel = null;
+        const VOICE_RTC_CONFIG = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+        };
+
+        function updateVoiceUI(statusText, dotClass, btnLabel, btnClass, showMute) {
+            const textEl = document.getElementById('voice-status-text');
+            const dotEl = document.getElementById('voice-status-dot');
+            const btnEl = document.getElementById('btn-voice-toggle');
+            const lblEl = document.getElementById('btn-voice-label');
+            const muteEl = document.getElementById('btn-voice-mute');
+            if (textEl) textEl.textContent = statusText;
+            if (dotEl) dotEl.className = `w-2 h-2 rounded-full shrink-0 ${dotClass}`;
+            if (lblEl) lblEl.textContent = btnLabel;
+            if (btnEl) btnEl.className = `btn-game px-2.5 py-1 rounded-sm text-white text-[10px] font-bold shadow flex items-center gap-1 ${btnClass}`;
+            if (muteEl) {
+                if (showMute) muteEl.classList.remove('hidden');
+                else muteEl.classList.add('hidden');
+                muteEl.textContent = voiceMuted ? '🔊 Mở lại mic' : '🔇 Tắt tiếng';
+            }
+        }
+
+        function sendVoiceSignal(payload) {
+            if (!currentRoomId) return;
+            const packet = { ...payload, roomCode: currentRoomId, senderId: currentUserId };
+            if (window.__CHESS_SOCKET__ && window.__CHESS_SOCKET__.connected) {
+                try { window.__CHESS_SOCKET__.emit('voice:signal', packet); } catch (e) {}
+            }
+            if (voiceBcChannel) {
+                try { voiceBcChannel.postMessage(packet); } catch (e) {}
+            }
+        }
+
+        function ensureVoiceSignalingChannel() {
+            if (!currentRoomId) return;
+            if (voiceBcChannel && voiceBcChannel.name === 'chess_voice_' + currentRoomId) return;
+            if (voiceBcChannel) { try { voiceBcChannel.close(); } catch (e) {} voiceBcChannel = null; }
+            if ('BroadcastChannel' in window) {
+                voiceBcChannel = new BroadcastChannel('chess_voice_' + currentRoomId);
+                voiceBcChannel.onmessage = (ev) => {
+                    const data = ev.data;
+                    if (!data || data.senderId === currentUserId) return;
+                    handleVoiceSignal(data);
+                };
+            }
+            if (window.__CHESS_SOCKET__ && !window.__CHESS_VOICE_SOCKET_BOUND__) {
+                window.__CHESS_VOICE_SOCKET_BOUND__ = true;
+                window.__CHESS_SOCKET__.on('voice:signal', (data) => {
+                    if (!data || data.senderId === currentUserId) return;
+                    if (data.roomCode && data.roomCode !== currentRoomId) return;
+                    handleVoiceSignal(data);
+                });
+            }
+        }
+
+        function createVoicePeerConnection() {
+            if (voicePeerConn) { try { voicePeerConn.close(); } catch (e) {} voicePeerConn = null; }
+            const pc = new RTCPeerConnection(VOICE_RTC_CONFIG);
+            if (voiceLocalStream) {
+                voiceLocalStream.getTracks().forEach(track => pc.addTrack(track, voiceLocalStream));
+            }
+            pc.ontrack = (event) => {
+                const audioEl = document.getElementById('remote-voice-audio');
+                if (audioEl && event.streams && event.streams[0]) {
+                    audioEl.srcObject = event.streams[0];
+                    audioEl.play().catch(() => {});
+                }
+                updateVoiceUI('Đang đàm thoại với đối thủ', 'bg-emerald-400 animate-pulse', 'Tắt Mic', 'bg-rose-600 hover:bg-rose-500', true);
+            };
+            pc.onicecandidate = (event) => {
+                if (event.candidate) {
+                    sendVoiceSignal({ type: 'ice', candidate: event.candidate });
+                }
+            };
+            pc.onconnectionstatechange = () => {
+                if (pc.connectionState === 'connected') {
+                    updateVoiceUI('Đã kết nối mic với đối thủ', 'bg-emerald-400 animate-pulse', 'Tắt Mic', 'bg-rose-600 hover:bg-rose-500', true);
+                } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+                    if (voiceActive) updateVoiceUI('Đang chờ đối thủ bật mic...', 'bg-amber-400 animate-pulse', 'Tắt Mic', 'bg-rose-600 hover:bg-rose-500', true);
+                }
+            };
+            voicePeerConn = pc;
+            return pc;
+        }
+
+        async function handleVoiceSignal(data) {
+            if (!voiceActive) return;
+            try {
+                if (data.type === 'ready') {
+                    const pc = createVoicePeerConnection();
+                    const offer = await pc.createOffer();
+                    await pc.setLocalDescription(offer);
+                    sendVoiceSignal({ type: 'offer', sdp: offer });
+                } else if (data.type === 'offer' && data.sdp) {
+                    const pc = createVoicePeerConnection();
+                    await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+                    const answer = await pc.createAnswer();
+                    await pc.setLocalDescription(answer);
+                    sendVoiceSignal({ type: 'answer', sdp: answer });
+                } else if (data.type === 'answer' && data.sdp && voicePeerConn) {
+                    await voicePeerConn.setRemoteDescription(new RTCSessionDescription(data.sdp));
+                } else if (data.type === 'ice' && data.candidate && voicePeerConn) {
+                    await voicePeerConn.addIceCandidate(new RTCIceCandidate(data.candidate));
+                } else if (data.type === 'bye') {
+                    if (voicePeerConn) { try { voicePeerConn.close(); } catch (e) {} voicePeerConn = null; }
+                    updateVoiceUI('Đối thủ đã tắt mic', 'bg-amber-400', 'Tắt Mic', 'bg-rose-600 hover:bg-rose-500', true);
+                }
+            } catch (e) {}
+        }
+
+        async function toggleVoiceChat() {
+            if (voiceActive) {
+                stopVoiceChat();
+                showToast('Đã tắt micro.');
+                return;
+            }
+            if (!currentRoomId) {
+                showToast('Hãy vào phòng online trước khi bật mic!');
+                return;
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showToast('Trình duyệt không hỗ trợ micro hoặc cần kết nối HTTPS.');
+                return;
+            }
+            try {
+                updateVoiceUI('Đang xin quyền micro...', 'bg-amber-400 animate-pulse', 'Hủy', 'bg-slate-600', false);
+                voiceLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                voiceActive = true;
+                voiceMuted = false;
+                ensureVoiceSignalingChannel();
+                updateVoiceUI('Đang chờ đối thủ bật mic...', 'bg-emerald-400 animate-pulse', 'Tắt Mic', 'bg-rose-600 hover:bg-rose-500', true);
+                sendVoiceSignal({ type: 'ready' });
+                showToast('Đã bật micro! Đang kết nối với đối thủ...');
+            } catch (err) {
+                voiceActive = false;
+                updateVoiceUI('Không có quyền micro', 'bg-rose-500', 'Bật Mic', 'bg-emerald-600 hover:bg-emerald-500', false);
+                showToast('Không thể mở micro. Vui lòng cấp quyền cho trình duyệt.');
+            }
+        }
+
+        function toggleVoiceMute() {
+            if (!voiceLocalStream || !voiceActive) return;
+            voiceMuted = !voiceMuted;
+            voiceLocalStream.getAudioTracks().forEach(t => { t.enabled = !voiceMuted; });
+            updateVoiceUI(
+                voiceMuted ? 'Mic đang bị tắt tiếng' : 'Đã kết nối mic với đối thủ',
+                voiceMuted ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse',
+                'Tắt Mic',
+                'bg-rose-600 hover:bg-rose-500',
+                true
+            );
+        }
+
+        function stopVoiceChat() {
+            if (voiceActive) {
+                sendVoiceSignal({ type: 'bye' });
+            }
+            voiceActive = false;
+            voiceMuted = false;
+            if (voicePeerConn) { try { voicePeerConn.close(); } catch (e) {} voicePeerConn = null; }
+            if (voiceLocalStream) {
+                voiceLocalStream.getTracks().forEach(t => t.stop());
+                voiceLocalStream = null;
+            }
+            if (voiceBcChannel) { try { voiceBcChannel.close(); } catch (e) {} voiceBcChannel = null; }
+            const audioEl = document.getElementById('remote-voice-audio');
+            if (audioEl) audioEl.srcObject = null;
+            updateVoiceUI('Mic đang tắt', 'bg-slate-500', 'Bật Mic', 'bg-emerald-600 hover:bg-emerald-500', false);
+        }
+
+        // Automatically stop mic when leaving online room
+        if (typeof leaveOnlineRoom === 'function') {
+            const _origLeaveOnlineRoom = leaveOnlineRoom;
+            leaveOnlineRoom = function () {
+                stopVoiceChat();
+                return _origLeaveOnlineRoom.apply(this, arguments);
+            };
+        }
+        window.addEventListener('beforeunload', stopVoiceChat);
+    </script>
 </body>
 </html>
