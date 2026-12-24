@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
@@ -855,6 +855,13 @@
             document.getElementById('active-room-code').textContent = roomCode; document.getElementById('waiting-room-code-hint').textContent = roomCode;
             const badge = document.getElementById('room-connection-type'); if (badge) badge.textContent = connTypeLabel;
             renderChatMessages(); updatePlayingRoomsStats();
+            if (typeof updateVoiceUI === 'function') {
+                if (myColor === 'w' || myColor === 'b') {
+                    updateVoiceUI('Mic đang tắt', 'bg-slate-500', 'Bật Mic', 'bg-emerald-600 hover:bg-emerald-500', false);
+                } else {
+                    updateVoiceUI('Khán giả (Đã khóa mic)', 'bg-slate-500', 'Khóa Mic', 'bg-slate-600', false);
+                }
+            }
         }
         function applyRemoteRoomState(data) {
             const prevMoveLen = moveHistory.length; isWaitingOpponent = (data.status === 'waiting');
@@ -1458,9 +1465,28 @@
             }
         }
 
+        function isVoicePlayerAllowed() {
+            return myOnlineColor === 'w' || myOnlineColor === 'b';
+        }
+
+        function isRemoteVoiceSignalFromOpponent(data) {
+            if (!data || !isVoicePlayerAllowed()) return false;
+            if (data.senderId === currentUserId) return false;
+            if (data.roomCode && data.roomCode !== currentRoomId) return false;
+            // Only accept signals from the opposite player color (strictly 2 players)
+            const expectedColor = myOnlineColor === 'w' ? 'b' : 'w';
+            if (data.senderColor !== expectedColor) return false;
+            return true;
+        }
+
         function sendVoiceSignal(payload) {
-            if (!currentRoomId) return;
-            const packet = { ...payload, roomCode: currentRoomId, senderId: currentUserId };
+            if (!currentRoomId || !isVoicePlayerAllowed()) return;
+            const packet = {
+                ...payload,
+                roomCode: currentRoomId,
+                senderId: currentUserId,
+                senderColor: myOnlineColor
+            };
             if (window.__CHESS_SOCKET__ && window.__CHESS_SOCKET__.connected) {
                 try { window.__CHESS_SOCKET__.emit('voice:signal', packet); } catch (e) {}
             }
@@ -1477,15 +1503,14 @@
                 voiceBcChannel = new BroadcastChannel('chess_voice_' + currentRoomId);
                 voiceBcChannel.onmessage = (ev) => {
                     const data = ev.data;
-                    if (!data || data.senderId === currentUserId) return;
+                    if (!isRemoteVoiceSignalFromOpponent(data)) return;
                     handleVoiceSignal(data);
                 };
             }
             if (window.__CHESS_SOCKET__ && !window.__CHESS_VOICE_SOCKET_BOUND__) {
                 window.__CHESS_VOICE_SOCKET_BOUND__ = true;
                 window.__CHESS_SOCKET__.on('voice:signal', (data) => {
-                    if (!data || data.senderId === currentUserId) return;
-                    if (data.roomCode && data.roomCode !== currentRoomId) return;
+                    if (!isRemoteVoiceSignalFromOpponent(data)) return;
                     handleVoiceSignal(data);
                 });
             }
@@ -1556,6 +1581,11 @@
                 showToast('Hãy vào phòng online trước khi bật mic!');
                 return;
             }
+            if (!isVoicePlayerAllowed()) {
+                updateVoiceUI('Chỉ 2 kỳ thủ thi đấu được bật mic', 'bg-slate-500', 'Bật Mic', 'bg-slate-600', false);
+                showToast('Chế độ khán giả không được bật mic để tránh nhiễu âm thanh.');
+                return;
+            }
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 showToast('Trình duyệt không hỗ trợ micro hoặc cần kết nối HTTPS.');
                 return;
@@ -1616,11 +1646,5 @@
         }
         window.addEventListener('beforeunload', stopVoiceChat);
     </script>
-    <!-- Kết nối Socket.IO cho chế độ Online qua mạng LAN/Internet -->
-    <script src="/socket.io/socket.io.js"></script>
-    <script src="/socket-client.js"></script>
-     <script src="https://plugincotuong.onrender.com/plugin.js"></script>
-     <script src="https://plugincotuong.onrender.com/plugin.js"></script>
- <script id="voice-plugin-script" src="https://docnoidung-1.onrender.com/voice-plugin.js" data-role="none"></script>    
 </body>
 </html>
